@@ -18,3 +18,18 @@ class UserOut(BaseModel):
 class Token(BaseModel):
     access_token: str
     token_type: str = "bearer"
+
+
+class PostCreate(BaseModel):
+    title: str
+    content: str
+
+
+class PostOut(BaseModel):
+    id: int
+    title: str
+    content: str
+    userId: int
+
+    class Config:
+        orm_mode = True

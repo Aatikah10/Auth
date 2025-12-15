@@ -1,6 +1,7 @@
 
 from fastapi import FastAPI, Depends, HTTPException, status, Request
 from fastapi.responses import JSONResponse
+from typing import List
 from prisma import Prisma
 import schemas
 from auth import hash_pw, verify_pw, create_token, decode_token
@@ -9,8 +10,6 @@ from fastapi.security import OAuth2PasswordBearer
 db = Prisma()
 app = FastAPI()
 
-# Still needed for Swagger UI to show the Authorize button, 
-# although logic is now in middleware.
 oauth2 = OAuth2PasswordBearer(tokenUrl="login")
 
 PUBLIC_PATHS = {"/", "/login", "/signup", "/docs", "/openapi.json", "/redoc"}
@@ -30,9 +29,7 @@ async def auth_middleware(request: Request, call_next):
     token = auth_header.split(" ")[1]
     
     try:
-        # decode_token might raise HTTPException, we catch it or let it bubble?
-        # decode_token in auth.py raises HTTPException(401). 
-        # Middleware catching simple exceptions is safer.
+       
         user_id = decode_token(token)
         
         user = await db.user.find_unique(where={"id": user_id})
@@ -94,3 +91,42 @@ async def login(data: schemas.Login):
 @app.get("/me", response_model=schemas.UserOut)
 async def me(request: Request):
     return request.state.user
+
+
+async def get_current_user(request: Request):
+    """
+    Dependency to retrieve the current user from the request state.
+    The user is validated and attached by the auth_middleware.
+    """
+    return request.state.user
+
+
+@app.get("/dashboard")
+async def dashboard(user: schemas.UserOut = Depends(get_current_user)):
+    return {
+        "message": f"Welcome to the protected dashboard, {user.fullName or 'User'}!",
+        "user_id": user.id,
+        "email": user.email
+    }
+
+
+@app.post("/posts", response_model=schemas.PostOut, status_code=201)
+async def create_post(post: schemas.PostCreate, user: schemas.UserOut = Depends(get_current_user)):
+    return await db.post.create(
+        data={
+            "title": post.title,
+            "content": post.content,
+            "userId": user.id
+        }
+    )
+
+
+@app.get("/posts", response_model=List[schemas.PostOut])
+async def get_posts():
+    return await db.post.find_many()
+
+
+@app.get("/my-posts", response_model=List[schemas.PostOut])
+async def get_my_posts(user: schemas.UserOut = Depends(get_current_user)):
+    return await db.post.find_many(where={"userId": user.id})
+
